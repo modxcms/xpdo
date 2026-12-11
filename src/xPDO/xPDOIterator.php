@@ -74,8 +74,6 @@ class xPDOIterator implements Iterator
                 $this->alias = $this->criteria->getAlias();
             }
         }
-
-        return $this;
     }
 
     public function rewind(): void
