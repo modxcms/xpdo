@@ -1,5 +1,9 @@
 This file shows the changes in this release of xPDO.
 
+xPDO 3.1.8 (December 14, 2026)
+====================================
+- PHP 8.6 compatibility (#298)
+
 xPDO 3.1.7 (December 4, 2025)
 ====================================
 - PHP 8.5 compatibility (#264)
