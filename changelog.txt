@@ -1,5 +1,10 @@
 This file shows the changes in this release of xPDO.
 
+xPDO 3.2.1 (December 15, 2026)
+====================================
+- PHP 8.6 compatibility (#297)
+- Fix phpdoc param typehint (#285)
+
 xPDO 3.2.0 (April 7, 2026)
 ====================================
 - Introduce xPDOExpression value object for safe injection of raw SQL expressions into xPDOQuery (#280)
