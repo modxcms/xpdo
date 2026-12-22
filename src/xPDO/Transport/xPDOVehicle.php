@@ -118,7 +118,7 @@ abstract class xPDOVehicle {
      * @return boolean Indicates if the resolution was successful.
      */
     public function resolve(& $transport, & $object, $options = array ()) {
-        $resolved = false;
+        $resolved = true;
         if (isset ($this->payload['resolve'])) {
             foreach ($this->payload['resolve'] as $rKey => $r) {
                 $type = $r['type'];
@@ -130,7 +130,6 @@ abstract class xPDOVehicle {
                 switch ($type) {
                     case 'file' :
                         if (isset ($options[xPDOTransport::RESOLVE_FILES]) && !$options[xPDOTransport::RESOLVE_FILES]) {
-                            $resolved = true;
                             continue 2;
                         }
                         if ($transport->xpdo->getDebug() === true) {
@@ -148,27 +147,40 @@ abstract class xPDOVehicle {
                             case xPDOTransport::ACTION_INSTALL: // if package is installing
                                 if ($cacheManager && file_exists($fileSource) && !empty ($fileTarget)) {
                                     $copied = array();
+                                    $failed = array();
                                     if ($preExistingMode === xPDOTransport::PRESERVE_PREEXISTING && file_exists($fileTargetPath)) {
                                         $transport->xpdo->log(xPDO::LOG_LEVEL_INFO, "Attempting to preserve files at {$fileTargetPath} into archive {$preservedArchive}");
                                         $preserved = xPDOTransport::_pack($transport->xpdo, $preservedArchive, $fileTarget, $fileName);
                                     }
                                     if (is_dir($fileSource)) {
-                                        $copied = $cacheManager->copyTree($fileSource, $fileTarget, array_merge($options, array('copy_return_file_stat' => true)));
+                                        $copyResult = $cacheManager->copyTreeResult($fileSource, $fileTarget, array_merge($options, array('copy_return_file_stat' => true)));
+                                        $copied = $copyResult['copied'];
+                                        $failed = $copyResult['failed'];
                                     } elseif (is_file($fileSource)) {
                                         $copied = $cacheManager->copyFile($fileSource, $fileTarget, array_merge($options, array('copy_return_file_stat' => true)));
-                                    }
-                                    if (empty($copied)) {
-                                        $transport->xpdo->log(xPDO::LOG_LEVEL_ERROR, "Could not copy {$fileSource} to {$fileTargetPath}");
+                                        if ($copied === false) $failed[] = $fileSource;
                                     } else {
-                                        if ($preExistingMode === xPDOTransport::PRESERVE_PREEXISTING && is_array($copied)) {
-                                            foreach ($copied as $copiedFile => $stat) {
-                                                if (isset($stat['overwritten'])) $transport->_preserved[$options['guid']]['files'][substr($copiedFile, strlen($fileTarget))]= $stat;
-                                            }
+                                        $failed[] = $fileSource;
+                                    }
+                                    if ($preExistingMode === xPDOTransport::PRESERVE_PREEXISTING && is_array($copied)) {
+                                        foreach ($copied as $copiedFile => $stat) {
+                                            if (isset($stat['overwritten'])) $transport->_preserved[$options['guid']]['files'][substr($copiedFile, strlen($fileTarget))]= $stat;
                                         }
-                                        $resolved = true;
+                                    }
+                                    if (!empty($failed)) {
+                                        foreach ($failed as $failedFile) {
+                                            $relativeFile = ltrim(substr($failedFile, strlen($fileSource)), '/\\');
+                                            if ($relativeFile === '') $relativeFile = $fileName;
+                                            $transport->xpdo->log(xPDO::LOG_LEVEL_ERROR, "Could not copy {$relativeFile} to {$fileTargetPath}");
+                                        }
+                                        $resolved = false;
+                                    } elseif (empty($copied)) {
+                                        $transport->xpdo->log(xPDO::LOG_LEVEL_ERROR, "Could not copy {$fileSource} to {$fileTargetPath}");
+                                        $resolved = false;
                                     }
                                 } else {
                                     $transport->xpdo->log(xPDO::LOG_LEVEL_ERROR, "Could not copy {$fileSource} to {$fileTargetPath}");
+                                    $resolved = false;
                                 }
                                 break;
                             case xPDOTransport::ACTION_UNINSTALL: /* if package is uninstalling
@@ -178,28 +190,24 @@ abstract class xPDOVehicle {
                                     $path = $fileTarget.$fileName;
                                     $transport->xpdo->log(xPDO::LOG_LEVEL_INFO,'Removing files in file resolver: '.$path);
                                     if ($cacheManager && file_exists($path)) {
-                                        if (is_dir($path) && $cacheManager->deleteTree($path, array_merge(array('deleteTop' => true, 'skipDirs' => false, 'extensions' => array()), $options))) {
-                                            $resolved = true;
-                                        } elseif (is_file($path) && unlink($path)) {
-                                            $resolved = true;
-                                        } else {
+                                        if (!(is_dir($path) && $cacheManager->deleteTree($path, array_merge(array('deleteTop' => true, 'skipDirs' => false, 'extensions' => array()), $options))) && !(is_file($path) && unlink($path))) {
                                             $transport->xpdo->log(xPDO::LOG_LEVEL_ERROR,'Could not remove files from path: '.$path);
+                                            $resolved = false;
                                         }
                                     } else {
                                         $transport->xpdo->log(xPDO::LOG_LEVEL_ERROR,'Could not find files to remove.');
+                                        $resolved = false;
                                     }
                                 } else {
                                     /* action was chosen not to remove, send log message and continue */
                                     $transport->xpdo->log(xPDO::LOG_LEVEL_INFO,'Skipping removing of files according to vehicle attributes.');
-                                    $resolved = true;
                                 }
                                 if ($preExistingMode === xPDOTransport::RESTORE_PREEXISTING && file_exists($preservedArchive)) {
                                     $transport->xpdo->log(xPDO::LOG_LEVEL_ERROR, "Attempting to restore files to {$fileTarget} from archive {$preservedArchive}");
                                     $unpackedResult = xPDOTransport::_unpack($transport->xpdo, $preservedArchive, $fileTarget);
-                                    if ($unpackedResult > 0) {
-                                        $resolved = true;
-                                    } else {
+                                    if ($unpackedResult <= 0) {
                                         $transport->xpdo->log(xPDO::LOG_LEVEL_ERROR, "Error unpacking preserved files from archive {$preservedArchive}");
+                                        $resolved = false;
                                     }
                                 }
                                 break;
@@ -213,18 +221,19 @@ abstract class xPDOVehicle {
                         $fileMeta = $transport->xpdo->fromJSON($body, true);
                         $fileName = $fileMeta['name'];
                         $fileSource = $transport->path . $fileMeta['source'];
-                        if (!$resolved = include ($fileSource)) {
+                        $phpResolved = include ($fileSource);
+                        if (!$phpResolved) {
                             $transport->xpdo->log(xPDO::LOG_LEVEL_ERROR, "xPDOVehicle resolver failed: type php ({$fileSource})");
                         }
+                        $resolved = $resolved && (bool) $phpResolved;
                         break;
 
                     default :
                         $transport->xpdo->log(xPDO::LOG_LEVEL_WARN, "xPDOVehicle does not support resolvers of type {$type}.");
+                        $resolved = false;
                         break;
                 }
             }
-        } else {
-            $resolved = true;
         }
         return $resolved;
     }
@@ -389,13 +398,24 @@ abstract class xPDOVehicle {
                             }
                             if (file_exists($fileSource) && is_writable($fileTarget)) {
                                 $copied = false;
+                                $failed = array();
                                 if (is_dir($fileSource)) {
-                                    $copied = $cacheManager->copyTree($fileSource, $fileTarget . $fileName);
+                                    $copyResult = $cacheManager->copyTreeResult($fileSource, $fileTarget . $fileName);
+                                    $copied = $copyResult['copied'];
+                                    $failed = $copyResult['failed'];
                                 }
                                 elseif (is_file($fileSource)) {
                                     $copied = $cacheManager->copyFile($fileSource, $fileTarget . $fileName);
+                                    if ($copied === false) $failed[] = $fileSource;
                                 }
-                                if (!$copied) {
+                                if (!empty($failed)) {
+                                    foreach ($failed as $failedFile) {
+                                        $relativeFile = ltrim(substr($failedFile, strlen($fileSource)), '/\\');
+                                        if ($relativeFile === '') $relativeFile = $fileName;
+                                        $transport->xpdo->log(xPDO::LOG_LEVEL_ERROR, "Could not copy file {$relativeFile} from {$fileSource} to {$fileTarget}{$fileName}");
+                                    }
+                                    $body = null;
+                                } elseif (!$copied) {
                                     $transport->xpdo->log(xPDO::LOG_LEVEL_ERROR, "Could not copy file from {$fileSource} to {$fileTarget}{$fileName}");
                                     $body = null;
                                 }

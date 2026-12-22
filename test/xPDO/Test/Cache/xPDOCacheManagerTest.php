@@ -10,6 +10,7 @@
 
 namespace xPDO\Test\Cache;
 
+use xPDO\Cache\xPDOCacheManager;
 use xPDO\TestCase;
 
 /**
@@ -84,6 +85,95 @@ class xPDOCacheManagerTest extends TestCase
                 )
             ),
         );
+    }
+
+    /**
+     * Test that default file permissions are derived from the umask.
+     *
+     * @dataProvider providerGetFilePermissions
+     *
+     * @param int $umask
+     * @param int $expected
+     */
+    public function testGetFilePermissions($umask, $expected)
+    {
+        if (DIRECTORY_SEPARATOR === '\\') {
+            $this->markTestSkipped('umask is not enforced on Windows.');
+        }
+        $oldUmask = umask($umask);
+        try {
+            $cacheManager = new xPDOCacheManager($this->xpdo);
+            $this->assertSame($expected, $cacheManager->getFilePermissions());
+        } finally {
+            umask($oldUmask);
+        }
+    }
+
+    public function providerGetFilePermissions()
+    {
+        return array(
+            array(0077, 0600),
+            array(0027, 0640),
+            array(0022, 0644),
+            array(0002, 0664),
+        );
+    }
+
+    /**
+     * Test that a partial copy is not reported as a complete one.
+     */
+    public function testCopyTreeResultReportsFailedFiles()
+    {
+        if (DIRECTORY_SEPARATOR === '\\') {
+            $this->markTestSkipped('Source file permissions are not enforced on Windows.');
+        }
+        if (function_exists('posix_geteuid') && posix_geteuid() === 0) {
+            $this->markTestSkipped('File permissions are not enforced for root.');
+        }
+        $base = self::$properties['xpdo_test_path'] . 'fs/copyTreeResult-' . uniqid() . '/';
+        $source = $base . 'source/';
+        $target = $base . 'target/';
+        $cacheManager = $this->xpdo->getCacheManager();
+        $cacheManager->writeTree($source);
+        $cacheManager->writeTree($target);
+        file_put_contents($source . 'copy.txt', 'copy');
+        file_put_contents($source . 'blocked.txt', 'blocked');
+        chmod($source . 'blocked.txt', 0000);
+        if (is_readable($source . 'blocked.txt')) {
+            chmod($source . 'blocked.txt', 0644);
+            $cacheManager->deleteTree($base, array('deleteTop' => true, 'skipDirs' => false, 'extensions' => array()));
+            $this->markTestSkipped('File permissions are not enforced on this filesystem.');
+        }
+        try {
+            $result = $cacheManager->copyTreeResult($source, $target);
+        } finally {
+            @chmod($source . 'blocked.txt', 0644);
+            $cacheManager->deleteTree($base, array('deleteTop' => true, 'skipDirs' => false, 'extensions' => array()));
+        }
+        $this->assertContains($target . 'copy.txt', $result['copied']);
+        $this->assertContains($source . 'blocked.txt', $result['failed']);
+    }
+
+    /**
+     * Test that the legacy fourth argument of copyTree() still sets file permissions.
+     */
+    public function testCopyTreeLegacyFilePermissionsArgument()
+    {
+        if (DIRECTORY_SEPARATOR === '\\') {
+            $this->markTestSkipped('POSIX permissions are not enforced on Windows.');
+        }
+        $base = self::$properties['xpdo_test_path'] . 'fs/copyTreeLegacy-' . uniqid() . '/';
+        $source = $base . 'source/';
+        $target = $base . 'target/';
+        $cacheManager = $this->xpdo->getCacheManager();
+        $cacheManager->writeTree($source);
+        file_put_contents($source . 'legacy.txt', 'legacy');
+        try {
+            $cacheManager->copyTree($source, $target, array(), 0600);
+            $this->assertSame(0600, fileperms($target . 'legacy.txt') & 0777);
+        } finally {
+            $cacheManager->deleteTree($base, array('deleteTop' => true, 'skipDirs' => false, 'extensions' => array()));
+        }
     }
 
     /**

@@ -92,6 +92,7 @@ class xPDOTransportVehicle extends xPDOVehicle {
                 }
                 elseif (!$this->resolve($transport, $object, $vOptions)) {
                     $transport->xpdo->log(xPDO::LOG_LEVEL_ERROR, 'Could not resolve vehicle: ' . print_r($vOptions, true));
+                    $installed = false;
                 }
             } else {
                 $transport->xpdo->log(xPDO::LOG_LEVEL_ERROR, 'Could not validate vehicle: ' . print_r($vOptions, true));
@@ -122,6 +123,7 @@ class xPDOTransportVehicle extends xPDOVehicle {
                 }
                 elseif (!$this->resolve($transport, $object, $vOptions)) {
                     $transport->xpdo->log(xPDO::LOG_LEVEL_ERROR, 'Could not resolve vehicle: ' . print_r($vOptions, true));
+                    $uninstalled = false;
                 }
             } else {
                 $transport->xpdo->log(xPDO::LOG_LEVEL_ERROR, 'Could not validate vehicle: ' . print_r($vOptions, true));

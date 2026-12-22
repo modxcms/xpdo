@@ -92,6 +92,7 @@ class xPDOObjectVehicle extends xPDOVehicle {
      */
     protected function _installObject(& $transport, $options, $element, & $parentObject, $fkMeta) {
         $saved = false;
+        $resolved = true;
         $preExistingMode = xPDOTransport::PRESERVE_PREEXISTING;
         $upgrade = false;
         $exists = false;
@@ -215,9 +216,12 @@ class xPDOObjectVehicle extends xPDOVehicle {
                     $transport->xpdo->log(xPDO::LOG_LEVEL_ERROR, "Could not install related objects with locally owned keys for vehicle object of class {$vClass}; criteria: " . print_r($criteria, true));
                     if ($transport->xpdo->getDebug() === true) $transport->xpdo->log(xPDO::LOG_LEVEL_DEBUG, 'Could not install related objects for vehicle: ' . print_r($vOptions, true));
                 }
-                if ($parentObject === null && !$this->resolve($transport, $object, $vOptions)) {
-                    $transport->xpdo->log(xPDO::LOG_LEVEL_ERROR, "Could not resolve vehicle for object of class {$vClass}; criteria: " . print_r($criteria, true));
-                    if ($transport->xpdo->getDebug() === true) $transport->xpdo->log(xPDO::LOG_LEVEL_DEBUG, 'Could not resolve vehicle: ' . print_r($vOptions, true));
+                if ($parentObject === null) {
+                    $resolved = $this->resolve($transport, $object, $vOptions);
+                    if (!$resolved) {
+                        $transport->xpdo->log(xPDO::LOG_LEVEL_ERROR, "Could not resolve vehicle for object of class {$vClass}; criteria: " . print_r($criteria, true));
+                        if ($transport->xpdo->getDebug() === true) $transport->xpdo->log(xPDO::LOG_LEVEL_DEBUG, 'Could not resolve vehicle: ' . print_r($vOptions, true));
+                    }
                 }
             } else {
                 $transport->xpdo->log(xPDO::LOG_LEVEL_ERROR, "Could not validate vehicle object of class {$vClass}; criteria: " . print_r($criteria, true));
@@ -226,7 +230,7 @@ class xPDOObjectVehicle extends xPDOVehicle {
         } else {
             $transport->xpdo->log(xPDO::LOG_LEVEL_ERROR, 'Could not load vehicle!');
         }
-        return ($saved || ($exists && !$upgrade));
+        return ($saved || ($exists && !$upgrade)) && $resolved;
     }
 
     /**
