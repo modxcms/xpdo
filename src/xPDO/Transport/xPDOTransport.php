@@ -257,24 +257,26 @@ class xPDOTransport {
             $options[xPDOTransport::PACKAGE_ACTION]= xPDOTransport::ACTION_INSTALL;
         }
         if (!empty ($this->vehicles)) {
+            $failedVehicles = array();
             foreach ($this->vehicles as $vIndex => $vehicleMeta) {
                 $vOptions = array_merge($options, $vehicleMeta);
                 if ($vehicle = $this->get($vehicleMeta['filename'], $vOptions)) {
                     $vehicleInstalled = $vehicle->install($this, $vOptions);
-                    if (!$vehicleInstalled && isset($vehicle->payload[xPDOTransport::ABORT_INSTALL_ON_VEHICLE_FAIL]) && !empty($vehicle->payload[xPDOTransport::ABORT_INSTALL_ON_VEHICLE_FAIL])) {
+                    if (!$vehicleInstalled && !empty($vehicle->payload[xPDOTransport::ABORT_INSTALL_ON_VEHICLE_FAIL])) {
                         $this->xpdo->log(xPDO::LOG_LEVEL_ERROR, "Vehicle {$vehicle->payload['guid']} in transport {$this->signature} failed to install and indicated the process should be aborted.");
+                        $this->writePreserved();
                         return false;
-                    } else {
-                        $saved[$vehicle->payload['guid']] = $vehicleInstalled;
+                    }
+                    $guid = $vehicle->payload['guid'];
+                    $saved[$guid] = (bool) $vehicleInstalled;
+                    if (!$vehicleInstalled) {
+                        $failedVehicles[$guid] = isset($vehicle->payload['class']) ? $vehicle->payload['class'] : $guid;
                     }
                 }
             }
             $this->writePreserved();
-            if (in_array(false, $saved, true)) {
-                $failed = array_keys(array_filter($saved, function ($result) {
-                    return $result === false;
-                }));
-                $this->xpdo->log(xPDO::LOG_LEVEL_ERROR, "One or more vehicles in transport {$this->signature} failed to install: " . implode(', ', $failed));
+            if (!empty($failedVehicles)) {
+                $this->xpdo->log(xPDO::LOG_LEVEL_ERROR, "One or more vehicles in transport {$this->signature} failed to install: " . implode(', ', $failedVehicles));
                 $installed = false;
             } elseif (!empty($saved)) {
                 $installed = true;

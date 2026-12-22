@@ -109,9 +109,7 @@ class xPDOCacheManager {
      * @return integer The default folder permissions.
      */
     public function getFolderPermissions() {
-        $perms = 0777;
-        $perms = $perms & (0777 - $this->_umask);
-        return $perms;
+        return 0777 & ~$this->_umask;
     }
 
     /**
@@ -120,7 +118,8 @@ class xPDOCacheManager {
      * @return integer The default file permissions.
      */
     public function getFilePermissions() {
-        return 0666 & ~$this->_umask;
+        $umask = $this->_umask === null ? umask() : $this->_umask;
+        return 0666 & ~$umask;
     }
 
     /**
@@ -348,6 +347,16 @@ class xPDOCacheManager {
             if ($existed && $this->getOption('copy_newer_only', $options, false) && (($ttime = filemtime($target)) > ($stime = filemtime($source)))) {
                 $this->xpdo->log(xPDO::LOG_LEVEL_INFO, "xPDOCacheManager->copyFile(): Skipping copy of newer file {$target} ({$ttime}) from {$source} ({$stime})");
             } else {
+                if ($existed && !is_writable($target)) {
+                    $targetMode = $this->getOption('new_file_permissions', $options, $this->getFilePermissions());
+                    if (is_string($targetMode)) $targetMode = octdec($targetMode);
+                    if ($this->getOption('copy_preserve_permissions', $options, false)) {
+                        $targetMode = (fileperms($target) & 0777) | 0200;
+                    }
+                    if (! @ chmod($target, $targetMode)) {
+                        $this->xpdo->log(xPDO::LOG_LEVEL_WARN, "xPDOCacheManager->copyFile(): Could not make existing target writable: {$target}");
+                    }
+                }
                 $copied= @copy($source, $target);
             }
             if ($copied) {
@@ -381,6 +390,8 @@ class xPDOCacheManager {
      * @param string $target The absolute path of the target destination directory.
      * @param array $options An array of options for this function.
      * @return array|boolean Returns an array of all files and folders that were copied or false.
+     * @note Recursion is handled by _copyTree(); subclasses that override copyTree() to
+     * intercept nested copies should override _copyTree() or copyTreeResult() instead.
      */
     public function copyTree($source, $target, $options= array()) {
         $args = func_get_args();
@@ -465,6 +476,8 @@ class xPDOCacheManager {
                                 $this->xpdo->log(xPDO::LOG_LEVEL_ERROR, "Could not copy file {$from} to {$to}; could not create directory.");
                                 $failed[] = $from;
                                 $error = true;
+                            } elseif (is_array($copied)) {
+                                $copiedFiles = array_merge($copiedFiles, $copied);
                             } else {
                                 $copiedFiles[] = $to;
                             }

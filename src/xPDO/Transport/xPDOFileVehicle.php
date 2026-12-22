@@ -213,13 +213,24 @@ class xPDOFileVehicle extends xPDOVehicle {
                 }
                 if (file_exists($fileSource) && is_writable($fileTarget)) {
                     $copied = false;
+                    $failed = array();
                     if (is_dir($fileSource)) {
-                        $copied = $cacheManager->copyTree($fileSource, $fileTarget . $fileName);
+                        $copyResult = $cacheManager->copyTreeResult($fileSource, $fileTarget . $fileName);
+                        $copied = $copyResult['copied'];
+                        $failed = $copyResult['failed'];
                     }
                     elseif (is_file($fileSource)) {
                         $copied = $cacheManager->copyFile($fileSource, $fileTarget . $fileName);
+                        if ($copied === false) $failed[] = $fileSource;
                     }
-                    if (!$copied) {
+                    if (!empty($failed)) {
+                        foreach ($failed as $failedFile) {
+                            $relativeFile = ltrim(substr($failedFile, strlen($fileSource)), '/\\');
+                            if ($relativeFile === '') $relativeFile = $fileName;
+                            $transport->xpdo->log(xPDO::LOG_LEVEL_ERROR, "Could not copy file {$relativeFile} from {$fileSource} to {$fileTarget}{$fileName}");
+                        }
+                        $body = null;
+                    } elseif (!$copied) {
                         $transport->xpdo->log(xPDO::LOG_LEVEL_ERROR, "Could not copy file from {$fileSource} to {$fileTarget}{$fileName}");
                         $body = null;
                     }
