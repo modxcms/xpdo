@@ -12,6 +12,7 @@ namespace xPDO\Test\Transport;
 
 use xPDO\TestCase;
 use xPDO\Transport\xPDOTransport;
+use xPDO\Transport\xPDOVehicle;
 
 /**
  * Tests related to xPDOTransport
@@ -61,5 +62,82 @@ class xPDOTransportTest extends TestCase {
             array('0.10-rc1', '1.0'),
             array('0.10.1-pl', '0.11'),
         );
+    }
+
+    /**
+     * A transport where every vehicle succeeds must report success.
+     */
+    public function testInstallReturnsTrueWhenAllVehiclesSucceed()
+    {
+        $transport = $this->createTransportWithVehicle('xPDOTestSuccessfulVehicle', 'successful-vehicle');
+        try {
+            $this->assertTrue($transport->install());
+        } finally {
+            $this->xpdo->getCacheManager()->deleteTree($transport->path, array('deleteTop' => true, 'skipDirs' => false, 'extensions' => array()));
+        }
+    }
+
+    /**
+     * A transport with a failed vehicle must not report success.
+     */
+    public function testInstallReturnsFalseWhenAnyVehicleFails()
+    {
+        $transport = $this->createTransportWithVehicle('xPDOTestFailingVehicle', 'failing-vehicle');
+        try {
+            $this->assertFalse($transport->install());
+        } finally {
+            $this->xpdo->getCacheManager()->deleteTree($transport->path, array('deleteTop' => true, 'skipDirs' => false, 'extensions' => array()));
+        }
+    }
+
+    /**
+     * @param string $vehicleClass
+     * @param string $guid
+     * @return xPDOTransport
+     */
+    private function createTransportWithVehicle($vehicleClass, $guid)
+    {
+        $path = self::$properties['xpdo_test_path'] . 'fs/transport-' . uniqid() . '/';
+        $transport = new xPDOTransport($this->xpdo, 'test-package-1.0.0-pl', $path);
+        $vehicleFqcn = __NAMESPACE__ . '\\' . $vehicleClass;
+        $vehicle = new $vehicleFqcn();
+        $vehicle->payload = array(
+            'guid' => $guid,
+            'vehicle_package' => 'xPDO\\Test\\Transport',
+            'vehicle_class' => $vehicleClass,
+            'class' => $vehicleClass,
+            'filename' => 'vehicle.payload.php',
+        );
+        $transport->registerVehicle($vehicle);
+        $vehiclePath = $path . $transport->signature . '/' . $vehicleClass . '/';
+        $this->xpdo->getCacheManager()->writeTree($vehiclePath);
+        file_put_contents($vehiclePath . 'vehicle.payload.php', "<?php return array('guid' => " . var_export($guid, true) . ");");
+        return $transport;
+    }
+}
+
+class xPDOTestSuccessfulVehicle extends xPDOVehicle
+{
+    public function install(& $transport, $options)
+    {
+        return true;
+    }
+
+    public function uninstall(& $transport, $options)
+    {
+        return true;
+    }
+}
+
+class xPDOTestFailingVehicle extends xPDOVehicle
+{
+    public function install(& $transport, $options)
+    {
+        return false;
+    }
+
+    public function uninstall(& $transport, $options)
+    {
+        return true;
     }
 }

@@ -270,7 +270,13 @@ class xPDOTransport {
                 }
             }
             $this->writePreserved();
-            if (!empty($saved)) {
+            if (in_array(false, $saved, true)) {
+                $failed = array_keys(array_filter($saved, function ($result) {
+                    return $result === false;
+                }));
+                $this->xpdo->log(xPDO::LOG_LEVEL_ERROR, "One or more vehicles in transport {$this->signature} failed to install: " . implode(', ', $failed));
+                $installed = false;
+            } elseif (!empty($saved)) {
                 $installed = true;
             }
         } else {

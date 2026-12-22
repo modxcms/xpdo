@@ -120,9 +120,7 @@ class xPDOCacheManager {
      * @return integer The default file permissions.
      */
     public function getFilePermissions() {
-        $perms = 0666;
-        $perms = $perms & (0666 - $this->_umask);
-        return $perms;
+        return 0666 & ~$this->_umask;
     }
 
     /**
@@ -350,7 +348,7 @@ class xPDOCacheManager {
             if ($existed && $this->getOption('copy_newer_only', $options, false) && (($ttime = filemtime($target)) > ($stime = filemtime($source)))) {
                 $this->xpdo->log(xPDO::LOG_LEVEL_INFO, "xPDOCacheManager->copyFile(): Skipping copy of newer file {$target} ({$ttime}) from {$source} ({$stime})");
             } else {
-                $copied= copy($source, $target);
+                $copied= @copy($source, $target);
             }
             if ($copied) {
                 if (!$this->getOption('copy_preserve_permissions', $options, false)) {
@@ -385,6 +383,45 @@ class xPDOCacheManager {
      * @return array|boolean Returns an array of all files and folders that were copied or false.
      */
     public function copyTree($source, $target, $options= array()) {
+        $args = func_get_args();
+        $failed = array();
+        $newFilePermissions = array_key_exists(3, $args) ? $args[3] : null;
+        return $this->_copyTree($source, $target, $options, $failed, $newFilePermissions);
+    }
+
+    /**
+     * Recursively copies a directory tree, reporting every item that could not be copied.
+     *
+     * copyTree() returns the successfully copied items even when the copy is only
+     * partial. This method keeps that list but also returns every source path that
+     * failed, so a partial copy can be distinguished from a complete one.
+     *
+     * @access public
+     * @param string $source The absolute path of the source directory.
+     * @param string $target The absolute path of the target destination directory.
+     * @param array $options An array of options for this function.
+     * @return array An array with 'copied' (target paths) and 'failed' (source paths) elements.
+     */
+    public function copyTreeResult($source, $target, $options = array()) {
+        $failed = array();
+        $copied = $this->_copyTree($source, $target, $options, $failed);
+        return array(
+            'copied' => is_array($copied) ? $copied : array(),
+            'failed' => array_values(array_unique($failed)),
+        );
+    }
+
+    /**
+     * Internal recursive implementation of copyTree().
+     *
+     * @param string $source The absolute path of the source directory.
+     * @param string $target The absolute path of the target destination directory.
+     * @param array $options An array of options for this function.
+     * @param array $failed Accumulates the source paths that could not be copied.
+     * @param mixed $newFilePermissions Optional legacy override for new_file_permissions.
+     * @return array|boolean Returns an array of all files and folders that were copied or false.
+     */
+    protected function _copyTree($source, $target, $options, &$failed, $newFilePermissions = null) {
         $copied= false;
         $source= strtr($source, '\\', '/');
         $target= strtr($target, '\\', '/');
@@ -392,7 +429,7 @@ class xPDOCacheManager {
         if ($target[strlen($target) - 1] == '/') $target = substr($target, 0, strlen($target) - 1);
         if (is_dir($source . '/')) {
             if (!is_array($options)) $options = is_scalar($options) && !is_bool($options) ? array('new_folder_permissions' => $options) : array();
-            if (func_num_args() === 4) $options['new_file_permissions'] = func_get_arg(3);
+            if ($newFilePermissions !== null) $options['new_file_permissions'] = $newFilePermissions;
             if (!is_dir($target . '/')) {
                 $this->writeTree($target . '/', $options);
             }
@@ -416,8 +453,9 @@ class xPDOCacheManager {
                         $from= $source . '/' . $item;
                         $to= $target . '/' . $item;
                         if (is_dir($from)) {
-                            if (!($copied= $this->copyTree($from, $to, $options))) {
+                            if (!($copied= $this->_copyTree($from, $to, $options, $failed))) {
                                 $this->xpdo->log(xPDO::LOG_LEVEL_ERROR, "Could not copy directory {$from} to {$to}");
+                                $failed[] = $from;
                                 $error = true;
                             } else {
                                 $copiedFiles = array_merge($copiedFiles, $copied);
@@ -425,12 +463,14 @@ class xPDOCacheManager {
                         } elseif (is_file($from)) {
                             if (!$copied= $this->copyFile($from, $to, $options)) {
                                 $this->xpdo->log(xPDO::LOG_LEVEL_ERROR, "Could not copy file {$from} to {$to}; could not create directory.");
+                                $failed[] = $from;
                                 $error = true;
                             } else {
                                 $copiedFiles[] = $to;
                             }
                         } else {
                             $this->xpdo->log(xPDO::LOG_LEVEL_ERROR, "Could not copy {$from} to {$to}");
+                            $failed[] = $from;
                         }
                     }
                     @ closedir($handle);
@@ -438,12 +478,15 @@ class xPDOCacheManager {
                     $copied = $copiedFiles;
                 } else {
                     $this->xpdo->log(xPDO::LOG_LEVEL_ERROR, "Could not read source directory {$source}");
+                    $failed[] = $source;
                 }
             } else {
                 $this->xpdo->log(xPDO::LOG_LEVEL_ERROR, "Could not create target directory {$target}");
+                $failed[] = $source;
             }
         } else {
             $this->xpdo->log(xPDO::LOG_LEVEL_ERROR, "Source directory {$source} does not exist.");
+            $failed[] = $source;
         }
         return $copied;
     }
