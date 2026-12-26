@@ -98,6 +98,44 @@ class xPDOTransportTest extends TestCase {
         $this->assertSame($expectedCalls, $transport->calls);
     }
 
+    /**
+     * @dataProvider providerScriptInstallResult
+     */
+    public function testScriptInstallResult($script, $expected)
+    {
+        $file = tempnam(sys_get_temp_dir(), 'xpdo-script-');
+        $this->assertNotFalse($file);
+        try {
+            $this->assertNotFalse(file_put_contents($file, $script));
+            $transport = new class($this->xpdo, 'test-1.0.0', dirname($file) . DIRECTORY_SEPARATOR) extends xPDOTransport {
+                public $scriptVehicle;
+                public function get($objFile, $options = array())
+                {
+                    return $this->scriptVehicle;
+                }
+            };
+            $vehicle = new \xPDO\Transport\xPDOScriptVehicle();
+            $vehicle->payload = array(
+                'guid' => 'script',
+                'object' => array('source' => basename($file)),
+            );
+            $transport->scriptVehicle = $vehicle;
+            $transport->vehicles[] = array('filename' => 'script');
+            $this->assertSame($expected, $transport->install());
+        } finally {
+            unlink($file);
+        }
+    }
+
+    public function providerScriptInstallResult()
+    {
+        return array(
+            'implicit return' => array('<?php /* no explicit return */', true),
+            'explicit true' => array('<?php return true;', true),
+            'explicit false' => array('<?php return false;', false),
+        );
+    }
+
     public function providerInstallResult()
     {
         return array(
