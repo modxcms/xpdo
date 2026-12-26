@@ -270,9 +270,8 @@ class xPDOTransport {
                 }
             }
             $this->writePreserved();
-            if (!empty($saved)) {
-                $installed = true;
-            }
+            // Non-aborting failures may be tolerated, but at least one vehicle must succeed.
+            $installed = in_array(true, $saved, true);
         } else {
             $this->xpdo->log(xPDO::LOG_LEVEL_WARN, 'No vehicles are defined in the transport package (' . $this->signature . ') manifest for installation');
         }
