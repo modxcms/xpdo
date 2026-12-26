@@ -382,7 +382,7 @@ class xPDOCacheManager {
      * @param string $source The absolute path of the source directory.
      * @param string $target The absolute path of the target destination directory.
      * @param array $options An array of options for this function.
-     * @return array|boolean Returns an array of all files and folders that were copied or false.
+     * @return array|boolean Returns an array of copied files and folders, or false if any copy failed.
      */
     public function copyTree($source, $target, $options= array()) {
         $copied= false;
@@ -423,6 +423,12 @@ class xPDOCacheManager {
                                 $copiedFiles = array_merge($copiedFiles, $copied);
                             }
                         } elseif (is_file($from)) {
+                            // Skipping a newer destination is intentional, not a copy failure.
+                            if ($this->getOption('copy_newer_only', $options, false) && is_file($to)
+                                && filemtime($to) > filemtime($from)) {
+                                $this->xpdo->log(xPDO::LOG_LEVEL_INFO, "xPDOCacheManager->copyTree(): Skipping copy of newer file {$to} from {$from}");
+                                continue;
+                            }
                             if (!$copied= $this->copyFile($from, $to, $options)) {
                                 $this->xpdo->log(xPDO::LOG_LEVEL_ERROR, "Could not copy file {$from} to {$to}; could not create directory.");
                                 $error = true;
@@ -431,10 +437,14 @@ class xPDOCacheManager {
                             }
                         } else {
                             $this->xpdo->log(xPDO::LOG_LEVEL_ERROR, "Could not copy {$from} to {$to}");
+                            $error = true;
                         }
                     }
                     @ closedir($handle);
-                    if (!$error) $copiedFiles[] = $target;
+                    if ($error) {
+                        return false;
+                    }
+                    $copiedFiles[] = $target;
                     $copied = $copiedFiles;
                 } else {
                     $this->xpdo->log(xPDO::LOG_LEVEL_ERROR, "Could not read source directory {$source}");

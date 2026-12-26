@@ -87,6 +87,75 @@ class xPDOCacheManagerTest extends TestCase
     }
 
     /**
+     * @dataProvider providerPartialCopyFailure
+     */
+    public function testCopyTreeReportsPartialFailure($nested)
+    {
+        $root = self::$properties['xpdo_test_path'] . 'fs/partial-copy-' . uniqid();
+        $source = $root . '/source';
+        $target = $root . '/target';
+        $manager = new class($this->xpdo) extends \xPDO\Cache\xPDOCacheManager {
+            public function copyFile($source, $target, $options = array())
+            {
+                if (basename($source) === 'blocked.txt') {
+                    return false;
+                }
+                return parent::copyFile($source, $target, $options);
+            }
+        };
+
+        try {
+            $this->assertTrue($manager->writeTree($source . '/nested'));
+            $this->assertNotFalse(file_put_contents($source . '/ok.txt', 'ok'));
+            $this->assertNotFalse(file_put_contents($source . '/nested/ok.txt', 'nested'));
+            $blocked = $source . ($nested ? '/nested' : '') . '/blocked.txt';
+            $this->assertNotFalse(file_put_contents($blocked, 'blocked'));
+
+            $this->assertFalse($manager->copyTree($source, $target));
+            $this->assertSame('ok', file_get_contents($target . '/ok.txt'));
+            $this->assertSame('nested', file_get_contents($target . '/nested/ok.txt'));
+        } finally {
+            $manager->deleteTree($root, array('deleteTop' => true));
+        }
+    }
+
+    public function providerPartialCopyFailure()
+    {
+        return array(
+            'direct file failure' => array(false),
+            'nested file failure' => array(true),
+        );
+    }
+
+    public function testCopyTreeSkipsNewerDestinationWithoutReportingFailure()
+    {
+        $root = self::$properties['xpdo_test_path'] . 'fs/newer-copy-' . uniqid();
+        $source = $root . '/source';
+        $target = $root . '/target';
+        $manager = $this->xpdo->getCacheManager();
+
+        try {
+            $this->assertTrue($manager->writeTree($source));
+            $this->assertTrue($manager->writeTree($target));
+            $this->assertNotFalse(file_put_contents($source . '/newer.txt', 'old'));
+            $this->assertNotFalse(file_put_contents($target . '/newer.txt', 'new'));
+            $this->assertNotFalse(file_put_contents($source . '/copy.txt', 'copy'));
+            $this->assertTrue(touch($source . '/newer.txt', time() - 120));
+            $this->assertTrue(touch($target . '/newer.txt', time() - 60));
+            clearstatcache();
+
+            $result = $manager->copyTree($source, $target, array('copy_newer_only' => true));
+            $this->assertIsArray($result);
+            sort($result);
+            $this->assertSame(array($target, $target . '/copy.txt'), $result);
+            $this->assertSame('new', file_get_contents($target . '/newer.txt'));
+            $this->assertSame('copy', file_get_contents($target . '/copy.txt'));
+        } finally {
+            $manager->deleteTree($root, array('deleteTop' => true));
+        }
+    }
+
+    /**
      * Test deleting a directory from the filesystem.
      *
      * @dataProvider providerDeleteTree
