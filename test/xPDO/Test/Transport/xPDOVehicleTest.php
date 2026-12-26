@@ -29,4 +29,50 @@ class xPDOVehicleTest extends TestCase
 
         $this->assertEmpty($vehicle->payload['package']);
     }
+
+    /**
+     * @dataProvider providerFileVehicleResolver
+     */
+    public function testFileVehicleResolverRequiresSuccessfulInstall($skipFiles, $sourceExists, $expected)
+    {
+        $root = self::$properties['xpdo_test_path'] . 'fs/vehicle-' . uniqid() . '/';
+        $manager = $this->xpdo->getCacheManager();
+        $transport = new xPDOTransport($this->xpdo, 'test-1.0.0', $root);
+        $vehicle = new class extends \xPDO\Transport\xPDOFileVehicle {
+            public $resolveCalls = 0;
+            public function resolve(&$transport, &$object, $options = array())
+            {
+                ++$this->resolveCalls;
+                return true;
+            }
+        };
+        try {
+            $this->assertTrue($manager->writeTree($root . 'target'));
+            if ($sourceExists) {
+                $this->assertNotFalse(file_put_contents($root . 'source.txt', 'source'));
+            }
+            $vehicle->payload = array(
+                'object' => array(
+                    'source' => 'source.txt',
+                    'target' => 'return ' . var_export($root . 'target/result.txt', true) . ';',
+                    'name' => '',
+                ),
+                xPDOTransport::INSTALL_FILES => !$skipFiles,
+                xPDOTransport::PREEXISTING_MODE => xPDOTransport::REMOVE_PREEXISTING,
+            );
+            $this->assertSame($expected, $vehicle->install($transport, array()));
+            $this->assertSame($expected ? 1 : 0, $vehicle->resolveCalls);
+        } finally {
+            $manager->deleteTree($root, array('deleteTop' => true));
+        }
+    }
+
+    public function providerFileVehicleResolver()
+    {
+        return array(
+            'missing source' => array(false, false, false),
+            'successful copy' => array(false, true, true),
+            'intentional skip' => array(true, false, true),
+        );
+    }
 }
