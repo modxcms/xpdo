@@ -260,7 +260,8 @@ class xPDOTransport {
             foreach ($this->vehicles as $vIndex => $vehicleMeta) {
                 $vOptions = array_merge($options, $vehicleMeta);
                 if ($vehicle = $this->get($vehicleMeta['filename'], $vOptions)) {
-                    $vehicleInstalled = $vehicle->install($this, $vOptions);
+                    // Vehicles may return truthy values (e.g. the result of a script include).
+                    $vehicleInstalled = (bool) $vehicle->install($this, $vOptions);
                     if (!$vehicleInstalled && isset($vehicle->payload[xPDOTransport::ABORT_INSTALL_ON_VEHICLE_FAIL]) && !empty($vehicle->payload[xPDOTransport::ABORT_INSTALL_ON_VEHICLE_FAIL])) {
                         $this->xpdo->log(xPDO::LOG_LEVEL_ERROR, "Vehicle {$vehicle->payload['guid']} in transport {$this->signature} failed to install and indicated the process should be aborted.");
                         return false;
@@ -270,9 +271,8 @@ class xPDOTransport {
                 }
             }
             $this->writePreserved();
-            if (!empty($saved)) {
-                $installed = true;
-            }
+            // Non-aborting failures may be tolerated, but at least one vehicle must succeed.
+            $installed = in_array(true, $saved, true);
         } else {
             $this->xpdo->log(xPDO::LOG_LEVEL_WARN, 'No vehicles are defined in the transport package (' . $this->signature . ') manifest for installation');
         }
