@@ -10,6 +10,7 @@
 
 namespace xPDO\Test\Cache;
 
+use xPDO\Cache\xPDOCacheManager;
 use xPDO\TestCase;
 
 /**
@@ -19,6 +20,37 @@ use xPDO\TestCase;
  */
 class xPDOCacheManagerTest extends TestCase
 {
+    /**
+     * Test that the default file permissions are derived from the umask.
+     *
+     * @dataProvider providerFilePermissions
+     *
+     * @param int $umask
+     * @param int $expected
+     */
+    public function testGetFilePermissions($umask, $expected)
+    {
+        $previous = umask($umask);
+        try {
+            $cacheManager = new xPDOCacheManager($this->xpdo);
+        } finally {
+            umask($previous);
+        }
+        $this->assertSame(decoct($expected), decoct($cacheManager->getFilePermissions()));
+    }
+
+    public function providerFilePermissions()
+    {
+        return array(
+            array(0000, 0666),
+            array(0002, 0664),
+            array(0022, 0644),
+            array(0027, 0640),
+            array(0077, 0600),
+            array(0277, 0400),
+        );
+    }
+
     /**
      * Test writing a directory tree structure to the filesystem.
      *
